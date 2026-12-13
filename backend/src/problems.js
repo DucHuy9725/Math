@@ -1,8 +1,9 @@
 import { rm } from 'node:fs/promises';
 import { Router } from 'express';
 import { transcribeProblemImage } from '../services/aiService.js';
+import { normalizeProblemImage, rotateProblemImage, wrapAngle } from '../services/imageNormalization.js';
 import { createTutorHandlers } from './tutor.js';
-import { getImageFormat, getProblemImageUrl, receiveProblemImage, saveProblemImage } from './uploads.js';
+import { getImageFormat, getProblemImageUrl, readOriginalImage, receiveProblemImage, removeProcessedImage, saveProblemImage } from './uploads.js';
 
 const maxNoteLength = 500;
 const selectProblems = `
@@ -20,6 +21,7 @@ function formatProblem(problem) {
     is_solved: Boolean(problem.is_solved),
     needs_review: Boolean(problem.needs_review),
     image_url: getProblemImageUrl(problem.image_path),
+    processed_image_url: getProblemImageUrl(problem.processed_image_path),
   };
 }
 
@@ -46,8 +48,14 @@ export function createProblemsRouter(db) {
   const listProblems = db.prepare(`${selectProblems} ORDER BY problems.id DESC`);
   const findProblem = db.prepare(`${selectProblems} WHERE problems.id = ?`);
   const insertProblem = db.prepare(`
-    INSERT INTO problems (image_path, ocr_text, topic, confidence_note)
-    VALUES (?, ?, ?, ?)
+    INSERT INTO problems (image_path, ocr_text, topic, confidence_note, processed_image_path, detected_angle)
+    VALUES (?, ?, ?, ?, ?, ?)
+    RETURNING *
+  `);
+  const updateProcessed = db.prepare(`
+    UPDATE problems SET processed_image_path = @processed, manual_angle = @angle,
+      ocr_text = @ocr_text, confidence_note = @confidence_note
+    WHERE id = @id AND processed_image_path IS @previous
     RETURNING *
   `);
   const updateProblem = db.prepare(`
@@ -100,7 +108,7 @@ export function createProblemsRouter(db) {
         return res.status(400).json({ error: 'Provide image_path or ocr_text' });
       }
 
-      const problem = formatProblem(insertProblem.get(imagePath, ocrText, topic, null));
+      const problem = formatProblem(insertProblem.get(imagePath, ocrText, topic, null, null, null));
       return res.status(201).location(`/api/problems/${problem.id}`).json(problem);
     }
 
@@ -112,21 +120,58 @@ export function createProblemsRouter(db) {
       return res.status(415).json({ error: 'Hãy chọn ảnh định dạng JPG, PNG hoặc WebP hợp lệ.' });
     }
 
-    const transcription = await transcribeProblemImage(req.file.buffer, format.mimeType);
-    const { diskPath, imagePath, imageUrl } = await saveProblemImage(req.file.buffer, format.extension);
+    const normalized = await normalizeProblemImage(req.file.buffer);
+    const transcription = await transcribeProblemImage(normalized.buffer, 'image/jpeg');
+    if (normalized.uncertain) {
+      transcription.confidence_note = ['Chưa chắc chiều đọc của ảnh. Hãy đối chiếu và xoay tay nếu cần.', transcription.confidence_note].filter(Boolean).join(' ');
+    }
+    const files = [];
     let problem;
     try {
-      problem = insertProblem.get(imagePath, transcription.ocr_text, null, transcription.confidence_note);
+      const original = await saveProblemImage(req.file.buffer, format.extension);
+      files.push(original.diskPath);
+      const processed = await saveProblemImage(normalized.buffer, 'jpg', { processed: true });
+      files.push(processed.diskPath);
+      problem = formatProblem(insertProblem.get(original.imagePath, transcription.ocr_text, null, transcription.confidence_note,
+        processed.imagePath, normalized.angle));
     } catch (error) {
-      await rm(diskPath, { force: true }).catch((cleanupError) => console.error(cleanupError.message));
+      await Promise.allSettled(files.map((path) => rm(path, { force: true })));
       throw error;
     }
 
     res.status(201).location(`/api/problems/${problem.id}`).json({
       id: problem.id,
-      image_url: imageUrl,
+      image_url: problem.image_url,
+      processed_image_url: problem.processed_image_url,
+      detected_angle: problem.detected_angle,
+      manual_angle: problem.manual_angle,
       ...transcription,
     });
+  });
+
+  router.post('/:id/rotate', requireJson, async (req, res) => {
+    const offset = req.body?.angle;
+    if (!Number.isInteger(offset) || offset === 0 || offset <= -360 || offset >= 360 || offset % 15 !== 0) {
+      return res.status(400).json({ error: 'Góc chỉnh phải là bội số khác 0 của 15°, trong khoảng −360° đến +360°.' });
+    }
+    const { id, image_path: source, processed_image_path: previous, detected_angle: detected, manual_angle: manual } = req.problem;
+    const original = await readOriginalImage(source);
+    if (!original) return res.status(404).json({ error: 'Không tìm thấy ảnh gốc để xoay lại.' });
+
+    const angle = wrapAngle(manual + offset);
+    const buffer = await rotateProblemImage(original, wrapAngle((detected ?? 0) + angle));
+    const transcription = await transcribeProblemImage(buffer, 'image/jpeg');
+    const processed = await saveProblemImage(buffer, 'jpg', { processed: true });
+    let updated;
+    try {
+      updated = updateProcessed.get({ id, processed: processed.imagePath, previous, angle, ...transcription });
+      if (!updated) throw Object.assign(new Error('Ảnh vừa được chỉnh ở nơi khác. Hãy mở lại bài rồi thử lại.'), { status: 409 });
+    } catch (error) {
+      await removeProcessedImage(processed.imagePath).catch((failure) => console.error(failure.message));
+      throw error;
+    }
+    await removeProcessedImage(previous).catch((failure) => console.error(failure.message));
+    res.json(formatProblem(updated));
   });
 
   router.get('/:id', (req, res) => {

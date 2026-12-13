@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import multer from 'multer';
 
 const uploadDirectory = fileURLToPath(new URL('../uploads/', import.meta.url));
-const imageFilename = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}\.(?:jpg|png|webp)$/;
+const imageFilename = /^(?:processed_)?[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}\.(?:jpg|png|webp)$/;
 const uploadImage = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 8 * 1024 * 1024, files: 1, fields: 0 },
@@ -46,18 +46,39 @@ export function getImageFormat(buffer) {
   return null;
 }
 
-export async function saveProblemImage(buffer, extension) {
-  const filename = `${randomUUID()}.${extension}`;
+export async function saveProblemImage(buffer, extension, { processed = false } = {}) {
+  const filename = `${processed ? 'processed_' : ''}${randomUUID()}.${extension}`;
   const diskPath = join(uploadDirectory, filename);
   await mkdir(uploadDirectory, { recursive: true });
   await writeFile(diskPath, buffer, { flag: 'wx' });
   return { diskPath, imagePath: `uploads/${filename}`, imageUrl: `/api/uploads/${filename}` };
 }
 
-export function getProblemImageUrl(imagePath) {
+function storedFilename(imagePath) {
   if (!imagePath?.startsWith('uploads/')) return null;
   const filename = imagePath.slice('uploads/'.length);
-  return imageFilename.test(filename) ? `/api/uploads/${filename}` : null;
+  return imageFilename.test(filename) ? filename : null;
+}
+
+export function getProblemImageUrl(imagePath) {
+  const filename = storedFilename(imagePath);
+  return filename ? `/api/uploads/${filename}` : null;
+}
+
+export async function readOriginalImage(imagePath) {
+  const filename = storedFilename(imagePath);
+  if (!filename || filename.startsWith('processed_')) return null;
+  try {
+    return await readFile(join(uploadDirectory, filename));
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+export async function removeProcessedImage(imagePath) {
+  const filename = storedFilename(imagePath);
+  if (filename?.startsWith('processed_')) await rm(join(uploadDirectory, filename), { force: true });
 }
 
 export function serveProblemImage(req, res, next) {

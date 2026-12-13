@@ -8,7 +8,10 @@ CREATE TABLE IF NOT EXISTS problems (
   confidence_note TEXT,
   confirmed_revision INTEGER NOT NULL DEFAULT 1 CHECK (confirmed_revision > 0),
   needs_review INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1)),
-  mistake_note TEXT
+  mistake_note TEXT,
+  processed_image_path TEXT,
+  detected_angle REAL,
+  manual_angle REAL NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS solution_steps (

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { requestJson, jsonRequest } from './api.js';
 import { MathPreview } from './MathPreview.jsx';
 
@@ -47,59 +47,87 @@ function ArchivedSessions({ sessions }) {
   );
 }
 
-export function TutorPanel({ problem, hasUnsavedEdits }) {
+function robotQuestion(level, kind) {
+  if (kind === 'hint' || level === 1) return 'Cho mình một câu hỏi gợi mở thật ngắn để tự làm bước đang xét.';
+  if (level === 2) return 'Cho mình một thao tác cụ thể tiếp theo và giải thích ngắn vì sao làm vậy.';
+  return 'Giải chi tiết bước đang xét, kèm phép biến đổi và lý do. Nếu chưa chọn bước, bắt đầu từ bước đầu tiên phù hợp.';
+}
+
+export function TutorPanel({ problem, hasUnsavedEdits, assistanceLevel, command }) {
+  const panelId = useId();
   const initialSteps = problem.solution_steps ?? [];
-  const [mode, setMode] = useState(() => initialMode(initialSteps));
+  const [chosenMode, setMode] = useState(() => initialMode(initialSteps));
+  const mode = assistanceLevel === undefined ? chosenMode : assistanceLevel === 3 ? 'full' : 'hint';
   const [steps, setSteps] = useState(initialSteps);
-  const [openStep, setOpenStep] = useState(() => initialSteps.find((step) => step.mode === initialMode(initialSteps))?.step_number ?? null);
+  const [selection, setSelection] = useState(null);
   const [chat, setChat] = useState(problem.chat_messages ?? []);
   const [question, setQuestion] = useState('');
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   const transcript = useRef(null);
+  const inFlight = useRef(null);
+  const handledCommand = useRef(null);
   const api = `/api/problems/${problem.id}`;
   const revision = problem.confirmed_revision;
   const visibleSteps = steps.filter((step) => step.mode === mode);
+  const openStep = selection?.mode === mode ? selection.step : visibleSteps[0]?.step_number ?? null;
+
+  useEffect(() => () => { inFlight.current?.abort(); }, []);
 
   useEffect(() => {
     if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
   }, [chat, busy]);
 
   async function changeMode(nextMode) {
-    if (busy) return;
+    if (inFlight.current) return;
+    const controller = new AbortController();
+    inFlight.current = controller;
     setMode(nextMode);
     setError(null);
     const existing = steps.filter((step) => step.mode === nextMode);
-    setOpenStep(existing[0]?.step_number ?? null);
+    setSelection({ mode: nextMode, step: existing[0]?.step_number ?? null });
 
     setBusy('solve');
     try {
-      const result = await requestJson(`${api}/solve`, jsonRequest('POST', { mode: nextMode, revision }));
+      const result = await requestJson(`${api}/solve`, { ...jsonRequest('POST', { mode: nextMode, revision }), signal: controller.signal });
+      if (controller.signal.aborted) return;
       setSteps((previous) => [...previous.filter((step) => step.mode !== nextMode), ...result.steps]);
-      setOpenStep(result.steps[0]?.step_number ?? null);
+      setSelection({ mode: nextMode, step: result.steps[0]?.step_number ?? null });
     } catch (requestError) {
-      setError({ area: 'solve', message: requestError.message });
+      if (!controller.signal.aborted) setError({ area: 'solve', message: requestError.message });
     } finally {
-      setBusy(null);
+      inFlight.current = null;
+      if (!controller.signal.aborted) setBusy(null);
     }
   }
 
-  async function sendQuestion(message, stepNumber, clearInput = false) {
-    if (!message.trim() || busy) return;
+  async function sendQuestion(message, stepNumber, clearInput = false, requestMode = mode) {
+    if (!message.trim() || inFlight.current) return;
+    const controller = new AbortController();
+    inFlight.current = controller;
     setBusy('chat');
     setError(null);
     try {
-      const result = await requestJson(`${api}/chat`, jsonRequest('POST', {
-        message, mode, revision, step_number: stepNumber,
-      }));
+      const result = await requestJson(`${api}/chat`, {
+        ...jsonRequest('POST', { message, mode: requestMode, revision, step_number: stepNumber }), signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
       setChat((previous) => [...previous, result.user_message, result.assistant_message]);
       if (clearInput) setQuestion('');
     } catch (requestError) {
-      setError({ area: 'chat', message: requestError.message });
+      if (!controller.signal.aborted) setError({ area: 'chat', message: requestError.message });
     } finally {
-      setBusy(null);
+      inFlight.current = null;
+      if (!controller.signal.aborted) setBusy(null);
     }
   }
+
+  useEffect(() => {
+    if (!command || inFlight.current || handledCommand.current === command) return;
+    handledCommand.current = command;
+    const requestMode = command.level === 3 ? 'full' : 'hint';
+    sendQuestion(robotQuestion(command.level, command.kind), requestMode === mode ? openStep : null, false, requestMode);
+  }, [command, mode, openStep, busy]);
 
   function askForNextHint() {
     const message = openStep
@@ -109,9 +137,9 @@ export function TutorPanel({ problem, hasUnsavedEdits }) {
   }
 
   return (
-    <aside className="panel tutor" aria-labelledby="tutor-title">
-      <section className="panel-section" aria-labelledby="tutor-title">
-        <h2 id="tutor-title">Gia sư từng bước</h2>
+    <aside className="panel tutor" aria-labelledby={`${panelId}-title`}>
+      <section className="panel-section" aria-labelledby={`${panelId}-title`}>
+        <h2 id={`${panelId}-title`}>Gia sư từng bước</h2>
         <p className="save-status" role="status">
           {hasUnsavedEdits ? 'Có chỉnh sửa chưa lưu. Gia sư đang dùng đề đã xác nhận.' : `Đã lưu bài #${problem.id}`}
         </p>
@@ -121,7 +149,7 @@ export function TutorPanel({ problem, hasUnsavedEdits }) {
         </details>
 
         <div className="tutor-modes" role="group" aria-label="Chế độ gia sư">
-          {modes.map(({ id, label }) => (
+          {(assistanceLevel === undefined ? modes : [{ id: mode, label: mode === 'full' ? 'Xem lời giải chi tiết' : 'Xem các bước gợi ý' }]).map(({ id, label }) => (
             <button key={id} type="button" className="secondary" aria-pressed={mode === id} disabled={Boolean(busy)}
               onClick={() => changeMode(id)}>
               {label}
@@ -142,15 +170,15 @@ export function TutorPanel({ problem, hasUnsavedEdits }) {
                     type="button"
                     className="step-toggle"
                     aria-expanded={expanded}
-                    aria-controls={`step-body-${step.id}`}
-                    onClick={() => setOpenStep(expanded ? null : step.step_number)}
+                    aria-controls={`${panelId}-step-${step.id}`}
+                    onClick={() => setSelection({ mode, step: expanded ? null : step.step_number })}
                   >
                     {step.status === 'conclusion' ? `Bước ${step.step_number} · Kết luận` : `Bước ${step.step_number}`}
                     <span aria-hidden="true">{expanded ? '−' : '+'}</span>
                   </button>
-                  <div id={`step-body-${step.id}`} className="step-body" hidden={!expanded}>
+                  <div id={`${panelId}-step-${step.id}`} className="step-body" hidden={!expanded}>
                     <MathPreview text={step.content} />
-                    <div className="step-explanation"><MathPreview text={step.explanation} /></div>
+                    {step.explanation && <div className="step-explanation"><MathPreview text={step.explanation} /></div>}
                   </div>
                 </li>
               );
@@ -159,8 +187,8 @@ export function TutorPanel({ problem, hasUnsavedEdits }) {
         )}
       </section>
 
-      <section className="panel-section" aria-labelledby="chat-title">
-        <h2 id="chat-title">Hỏi đáp với gia sư</h2>
+      <section className="panel-section" aria-labelledby={`${panelId}-chat-title`}>
+        <h2 id={`${panelId}-chat-title`}>Hỏi đáp với gia sư</h2>
         <div className="transcript" ref={transcript} role="log" aria-label="Lịch sử hỏi đáp">
           {!chat.length && <p className="muted">Bạn có thể hỏi về một bước hoặc gửi bước bạn tự làm.</p>}
           <ChatMessages messages={chat} />
@@ -184,8 +212,8 @@ export function TutorPanel({ problem, hasUnsavedEdits }) {
           event.preventDefault();
           sendQuestion(question, openStep, true);
         }}>
-          <label htmlFor="student-question">Câu hỏi hoặc bước bạn đã làm</label>
-          <textarea id="student-question" rows="2" value={question} disabled={Boolean(busy)}
+          <label htmlFor={`${panelId}-question`}>Câu hỏi hoặc bước bạn đã làm</label>
+          <textarea id={`${panelId}-question`} rows="2" value={question} disabled={Boolean(busy)}
             onChange={(event) => setQuestion(event.target.value)}
             placeholder="Ví dụ: Tại sao bước 2 lại đổi dấu?" />
           {error?.area === 'chat' && <p className="feedback error" role="alert">{error.message}</p>}

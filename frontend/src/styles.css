@@ -67,6 +67,12 @@ h3 { margin: 1.25rem 0 0.6rem; font-size: 0.95rem; }
 .photo { margin: 0; width: 100%; min-width: 0; }
 .photo img { display: block; max-width: 100%; max-height: 20rem; margin: 0 auto; border-radius: 0.35rem; }
 .photo figcaption { margin-top: 0.5rem; color: var(--muted); font-size: 0.85rem; overflow-wrap: anywhere; }
+.problem-photo { width: 100%; min-width: 0; }
+.photo-frame { display: grid; place-items: center; overflow: hidden; margin-top: 0.55rem; }
+.problem-photo .photo-frame img { width: 100%; height: clamp(12rem, 44vw, 20rem); object-fit: contain; }
+.photo-actions, .photo-angles { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.45rem; margin: 0.65rem 0; }
+.photo-actions button { font-size: 0.82rem; }
+.photo-actions button[aria-pressed='true'] { background: #e7efff; border-color: #6689d2; }
 
 button {
   padding: 0.65rem 1rem;
