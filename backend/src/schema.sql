@@ -39,3 +39,12 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 
 CREATE INDEX IF NOT EXISTS idx_chat_messages_problem_id
   ON chat_messages(problem_id);
+
+CREATE TABLE IF NOT EXISTS robot_events (
+  id INTEGER PRIMARY KEY,
+  problem_id INTEGER REFERENCES problems(id) ON DELETE SET NULL,
+  state TEXT NOT NULL CHECK (state IN ('OBSERVING', 'NUDGING', 'TUTORING')),
+  event_type TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

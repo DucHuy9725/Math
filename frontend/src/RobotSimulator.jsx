@@ -1,8 +1,10 @@
-import React, { useEffect, useReducer, useState } from 'react';
+import React, { useEffect, useReducer, useRef, useState } from 'react';
 import { requestJson } from './api.js';
 import { robotPhase, robotReducer, initialRobot, pauseThreshold } from './robotState.js';
 import { TutorPanel } from './TutorPanel.jsx';
 import { ProblemPhoto } from './ProblemPhoto.jsx';
+import { NotebookScanner } from './NotebookScanner.jsx';
+import { RobotEventLog, useRobotEventLog } from './RobotEventLog.jsx';
 import './robot.css';
 
 const displays = {
@@ -11,7 +13,7 @@ const displays = {
   TUTORING: { title: 'Đang tương tác', gaze: 'Nhìn về phía người học', description: 'Robot sẵn sàng nghe câu hỏi.' },
 };
 
-function RobotTutor({ problemId, level, command, onOpenHistory }) {
+function RobotTutor({ problemId, level, command, onOpenHistory, onAnswer }) {
   const [problem, setProblem] = useState(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -46,13 +48,84 @@ function RobotTutor({ problemId, level, command, onOpenHistory }) {
   }
   if (!problem) return <p className="muted" role="status">Đang mở đề cho gia sư…</p>;
 
-  return <TutorPanel problem={problem} assistanceLevel={level} command={command} />;
+  return <TutorPanel problem={problem} assistanceLevel={level} command={command} onAnswer={onAnswer} />;
 }
 
-export function RobotSimulator({ problemId, photo, onOpenHistory }) {
+export function RobotSimulator({ problemId, photo, onOpenHistory, onOpenScan }) {
   const [state, dispatch] = useReducer(robotReducer, initialRobot);
+  const [scan, setScan] = useState(null);
+  const [voice, setVoice] = useState(false);
+  const [voiceError, setVoiceError] = useState('');
   const phase = robotPhase(state);
   const display = displays[phase];
+  const previousPhase = useRef(phase);
+  const phaseNow = useRef(phase);
+  const speechOn = useRef(false);
+  const spoken = useRef(null);
+  const speechAvailable = Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
+  const log = useRobotEventLog(problemId);
+
+  function stopReading() {
+    if (!spoken.current) return;
+    spoken.current = null;
+    window.speechSynthesis.cancel();
+  }
+
+  useEffect(() => () => stopReading(), []);
+
+  useEffect(() => {
+    phaseNow.current = phase;
+    const previous = previousPhase.current;
+    if (previous === phase) return;
+    previousPhase.current = phase;
+    log.record(phase, 'state_changed', `${previous} → ${phase}`);
+    if (phase === 'NUDGING') log.record(phase, 'nudge_shown', `${state.seconds} giây đứng bút`);
+    if (phase !== 'TUTORING') stopReading();
+  }, [phase, state.seconds]);
+
+  function record(eventType, detail = '') {
+    log.record(phaseNow.current, eventType, detail);
+  }
+
+  function act(action, eventType, detail) {
+    if (eventType) record(eventType, detail);
+    if (action.type === 'quiet' || action.type === 'write') {
+      phaseNow.current = 'OBSERVING';
+      stopReading();
+    }
+    dispatch(action);
+  }
+
+  function toggleVoice(enabled) {
+    setVoiceError('');
+    speechOn.current = enabled;
+    setVoice(enabled);
+    if (!enabled) stopReading();
+    record(enabled ? 'speech_enabled' : 'speech_muted');
+  }
+
+  function readAnswer(answer) {
+    if (!speechOn.current || phaseNow.current !== 'TUTORING' || !speechAvailable) return;
+    const text = answer.replace(/\$\$[\s\S]*?\$\$|\$[^$]+\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]/g, ' công thức trên màn hình ')
+      .replace(/[*#`]/g, '').replace(/\s+/g, ' ').trim();
+    if (!text) return;
+    stopReading();
+    const reading = new SpeechSynthesisUtterance(text.length > 230 ? text.slice(0, 230).replace(/\s+\S*$/, '') + '…' : text);
+    reading.lang = 'vi-VN';
+    reading.rate = 0.95;
+    spoken.current = reading;
+    reading.onend = () => { if (spoken.current === reading) spoken.current = null; };
+    reading.onerror = () => {
+      if (spoken.current !== reading) return;
+      spoken.current = null;
+      setVoiceError('Trình duyệt chưa đọc được phản hồi. Bạn có thể xem trong khung chat.');
+    };
+    try {
+      window.speechSynthesis.speak(reading);
+    } catch {
+      reading.onerror();
+    }
+  }
 
   return (
     <section id="robot-view" className="robot-layout" aria-label="Giả lập Robot bàn học">
@@ -77,11 +150,12 @@ export function RobotSimulator({ problemId, photo, onOpenHistory }) {
         </footer>
         {phase === 'NUDGING' && (
           <div className="robot-nudge">
-            <button type="button" className="secondary" onClick={() => dispatch({ type: 'ask', kind: 'hint' })}>Nhận gợi ý</button>
-            <button type="button" className="secondary" onClick={() => dispatch({ type: 'quiet' })}>Bỏ qua</button>
+            <button type="button" className="secondary" onClick={() => act({ type: 'ask', kind: 'hint' }, 'hint_requested')}>Nhận gợi ý</button>
+            <button type="button" className="secondary" onClick={() => act({ type: 'quiet' }, 'nudge_dismissed')}>Bỏ qua</button>
           </div>
         )}
       </section>
+      <NotebookScanner scan={scan} onScan={setScan} onEvent={record} onOpenScan={onOpenScan} />
       {photo && (
         <section className="panel panel-section" aria-labelledby="robot-photo-title">
           <h2 id="robot-photo-title">Ảnh đề bài của robot</h2>
@@ -96,7 +170,7 @@ export function RobotSimulator({ problemId, photo, onOpenHistory }) {
           <fieldset>
             <legend>Thao tác học sinh</legend>
             <div className="robot-actions">
-              <button type="button" className="secondary" aria-pressed={state.writing} onClick={() => dispatch({ type: 'write' })}>
+              <button type="button" className="secondary" aria-pressed={state.writing} onClick={() => act({ type: 'write' })}>
                 Đang viết bài (Tĩnh)
               </button>
               <button type="button" className="secondary" aria-pressed={!state.writing} onClick={() => dispatch({ type: 'pause' })}>
@@ -124,18 +198,43 @@ export function RobotSimulator({ problemId, photo, onOpenHistory }) {
               <option value="3">3 · Giải chi tiết</option>
             </select>
             <div className="robot-actions robot-hardware">
-              <button type="button" onClick={() => dispatch({ type: 'call' })}>Bấm nút gọi gia sư</button>
-              <button type="button" className="secondary" onClick={() => dispatch({ type: 'ask', kind: 'hint' })}>Nút gợi ý nhẹ</button>
-              <button type="button" className="secondary" onClick={() => dispatch({ type: 'ask', kind: 'next' })}>Nút giải tiếp bước này</button>
+              <button type="button" onClick={() => act({ type: 'call' }, 'tutor_called')}>Bấm nút gọi gia sư</button>
+              <button type="button" className="secondary" onClick={() => act({ type: 'ask', kind: 'hint' }, 'hint_requested')}>Nút gợi ý nhẹ</button>
+              <button type="button" className="secondary" onClick={() => act({ type: 'ask', kind: 'next' }, 'next_requested')}>Nút giải tiếp bước này</button>
             </div>
           </fieldset>
-          <button type="button" className="secondary robot-quiet" onClick={() => dispatch({ type: 'quiet' })}>
+          <fieldset>
+            <legend>Hỏi nhanh</legend>
+            <div className="robot-actions">
+              <button type="button" className="secondary" onClick={() => act({ type: 'ask', kind: 'sign' }, 'quick_question', 'Đổi dấu')}>
+                Tại sao bước này đổi dấu?
+              </button>
+              <button type="button" className="secondary" onClick={() => act({ type: 'ask', kind: 'gentle_next' }, 'quick_question', 'Gợi ý bước tiếp theo')}>
+                Gợi ý nhẹ bước tiếp theo
+              </button>
+              <button type="button" className="secondary" disabled={!scan?.ocr_text?.trim()}
+                onClick={() => act({ type: 'ask', kind: 'review', workId: scan.id }, 'quick_question', `Kiểm tra bản quét #${scan.id}`)}>
+                Xem lại bài nháp em vừa viết
+              </button>
+            </div>
+            {!scan?.ocr_text?.trim() && <small>Quét một ảnh vở có chữ đọc được để hỏi về bài nháp.</small>}
+          </fieldset>
+          <label className="robot-check">
+            <input type="checkbox" checked={voice} disabled={!speechAvailable} onChange={(event) => toggleVoice(event.target.checked)} />
+            Đọc ngắn phản hồi gia sư
+          </label>
+          {!speechAvailable && <small>Trình duyệt này chưa hỗ trợ giọng đọc.</small>}
+          {voiceError && voice && phase === 'TUTORING' && <p className="feedback warning" role="status">{voiceError}</p>}
+          {voice && <button type="button" className="secondary robot-mute" onClick={() => toggleVoice(false)}>Tắt tiếng ngay</button>}
+          <button type="button" className="secondary robot-quiet" onClick={() => act({ type: 'quiet' }, 'quiet_requested')}>
             Chuyển sang trạng thái tĩnh ngay
           </button>
         </section>
         {phase === 'TUTORING' && (
-          <RobotTutor key={problemId ?? 'empty'} problemId={problemId} level={state.level} command={state.command} onOpenHistory={onOpenHistory} />
+          <RobotTutor key={problemId ?? 'empty'} problemId={problemId} level={state.level} command={state.command}
+            onOpenHistory={onOpenHistory} onAnswer={readAnswer} />
         )}
+        <RobotEventLog {...log} />
       </div>
     </section>
   );

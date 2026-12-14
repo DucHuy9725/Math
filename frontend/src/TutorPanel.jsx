@@ -48,12 +48,15 @@ function ArchivedSessions({ sessions }) {
 }
 
 function robotQuestion(level, kind) {
+  if (kind === 'sign') return 'Tại sao bước này đổi dấu? Nếu chưa chọn bước, hãy giải thích quy tắc đổi dấu phù hợp với bài này.';
+  if (kind === 'gentle_next') return 'Gợi ý nhẹ bước tiếp theo bằng một câu hỏi gợi mở để em tự làm.';
+  if (kind === 'review') return 'Xem lại bài nháp em vừa viết và giúp em tự sửa lỗi đầu tiên nếu có.';
   if (kind === 'hint' || level === 1) return 'Cho mình một câu hỏi gợi mở thật ngắn để tự làm bước đang xét.';
   if (level === 2) return 'Cho mình một thao tác cụ thể tiếp theo và giải thích ngắn vì sao làm vậy.';
   return 'Giải chi tiết bước đang xét, kèm phép biến đổi và lý do. Nếu chưa chọn bước, bắt đầu từ bước đầu tiên phù hợp.';
 }
 
-export function TutorPanel({ problem, hasUnsavedEdits, assistanceLevel, command }) {
+export function TutorPanel({ problem, hasUnsavedEdits, assistanceLevel, command, onAnswer }) {
   const panelId = useId();
   const initialSteps = problem.solution_steps ?? [];
   const [chosenMode, setMode] = useState(() => initialMode(initialSteps));
@@ -101,7 +104,7 @@ export function TutorPanel({ problem, hasUnsavedEdits, assistanceLevel, command 
     }
   }
 
-  async function sendQuestion(message, stepNumber, clearInput = false, requestMode = mode) {
+  async function sendQuestion(message, stepNumber, clearInput = false, requestMode = mode, workId) {
     if (!message.trim() || inFlight.current) return;
     const controller = new AbortController();
     inFlight.current = controller;
@@ -109,10 +112,11 @@ export function TutorPanel({ problem, hasUnsavedEdits, assistanceLevel, command 
     setError(null);
     try {
       const result = await requestJson(`${api}/chat`, {
-        ...jsonRequest('POST', { message, mode: requestMode, revision, step_number: stepNumber }), signal: controller.signal,
+        ...jsonRequest('POST', { message, mode: requestMode, revision, step_number: stepNumber, work_id: workId }), signal: controller.signal,
       });
       if (controller.signal.aborted) return;
       setChat((previous) => [...previous, result.user_message, result.assistant_message]);
+      onAnswer?.(result.assistant_message.content);
       if (clearInput) setQuestion('');
     } catch (requestError) {
       if (!controller.signal.aborted) setError({ area: 'chat', message: requestError.message });
@@ -126,7 +130,7 @@ export function TutorPanel({ problem, hasUnsavedEdits, assistanceLevel, command 
     if (!command || inFlight.current || handledCommand.current === command) return;
     handledCommand.current = command;
     const requestMode = command.level === 3 ? 'full' : 'hint';
-    sendQuestion(robotQuestion(command.level, command.kind), requestMode === mode ? openStep : null, false, requestMode);
+    sendQuestion(robotQuestion(command.level, command.kind), requestMode === mode ? openStep : null, false, requestMode, command.workId);
   }, [command, mode, openStep, busy]);
 
   function askForNextHint() {

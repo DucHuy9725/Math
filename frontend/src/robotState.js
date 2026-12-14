@@ -30,9 +30,10 @@ export function robotReducer(state, action) {
       return { ...state, level: action.level };
     case 'call':
       return { ...state, tutoring: true };
-    case 'ask':
-      return { ...state, tutoring: true, level: action.kind === 'hint' ? 1 : state.level,
-        command: { kind: action.kind, level: action.kind === 'hint' ? 1 : state.level } };
+    case 'ask': {
+      const level = ['hint', 'gentle_next'].includes(action.kind) ? 1 : state.level;
+      return { ...state, tutoring: true, level, command: { kind: action.kind, level, workId: action.workId } };
+    }
     case 'quiet':
       return { ...state, dismissed: true, tutoring: false, command: null };
     default:

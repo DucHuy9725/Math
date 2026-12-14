@@ -177,7 +177,8 @@ function App() {
 
       <ProblemHistory active={view === 'history'} onOpen={setRequestedId} disabled={isBusy} />
 
-      {view === 'robot' && <RobotSimulator problemId={saved?.id} photo={draft?.id ? photo : null} onOpenHistory={() => setView('history')} />}
+      {view === 'robot' && <RobotSimulator problemId={saved?.id} photo={draft?.id ? photo : null} onOpenHistory={() => setView('history')}
+        onOpenScan={(id) => { setView('study'); setRequestedId(id); }} />}
 
       <div id="study-view" className="columns" hidden={view !== 'study'}>
         <div className="panel">

@@ -29,6 +29,7 @@ function hasCompleteSteps(steps, mode) {
 }
 
 export function createTutorHandlers(db) {
+  const findWork = db.prepare('SELECT ocr_text FROM problems WHERE id = ? AND image_path IS NOT NULL');
   const getRevision = db.prepare('SELECT confirmed_revision FROM problems WHERE id = ?').pluck();
   const findSteps = db.prepare(`
     SELECT * FROM solution_steps WHERE problem_id = ? AND problem_revision = ?
@@ -137,8 +138,16 @@ export function createTutorHandlers(db) {
       throw tutorError(400, 'Bước đã chọn không có trong chế độ hiện tại.');
     }
 
-    const answer = await generateTutorReply({ problemText, steps, history, message, mode, stepNumber });
-    const turn = saveTurn.immediate(id, revision, mode, stepNumber, history.at(-1)?.id, message, answer);
+    const workId = req.body?.work_id;
+    let workText;
+    if (workId !== undefined) {
+      if (!Number.isSafeInteger(workId) || workId < 1) throw tutorError(400, 'Mã bản nháp không hợp lệ.');
+      workText = findWork.get(workId)?.ocr_text?.trim();
+      if (!workText) throw tutorError(422, 'Bản nháp chưa có nội dung đọc được. Hãy thử quét ảnh rõ hơn.');
+    }
+    const answer = await generateTutorReply({ problemText, steps, history, message, mode, stepNumber, workText });
+    const savedMessage = workText ? `${message}\n\nBản chép từ ảnh nháp #${workId}\n${workText}` : message;
+    const turn = saveTurn.immediate(id, revision, mode, stepNumber, history.at(-1)?.id, savedMessage, answer);
     res.json({ problem_id: id, revision, ...turn });
   }
 

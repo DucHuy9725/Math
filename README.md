@@ -132,6 +132,13 @@ Lần đầu chọn một chế độ, Gemini tạo các bước từ đề đã
 
 Thanh thời gian là giá trị giả lập do bạn đặt. Chỉ thao tác chủ động trong `TUTORING` mới yêu cầu gợi ý, lời giải hoặc phản hồi từ API.
 
+### Phiên học giả lập với vùng quét vở
+
+1. Mở một đề đã xác nhận trong **Lịch sử học tập**, vào **Giả lập Robot bàn học**, chọn **Đứng bút lâu / Bế tắc** rồi kéo thời gian đến 61 giây. Kiểm tra `NUDGING` và bấm **Bỏ qua**.
+2. Trong **Vùng quét vở**, bấm **Mở webcam**, cho phép camera và bấm **Chụp và quét vở**. Hoặc dùng **Chọn ảnh vở** rồi bấm **Quét ảnh vở**. Đối chiếu ảnh gốc, ảnh xử lý và mục **Bản đọc từ vở**. Bản quét được lưu như một bản nháp riêng.
+3. Bấm **Xem lại bài nháp em vừa viết** để gia sư đối chiếu bản OCR với đề đang mở. Thử tiếp **Tại sao bước này đổi dấu?** hoặc **Gợi ý nhẹ bước tiếp theo**. Nếu chưa có đề đang mở, có thể chọn một bài từ lịch sử hoặc mở bản quét trong **Học bài** và xác nhận làm đề mới.
+4. Bật **Đọc ngắn phản hồi gia sư**, gửi thêm một câu hỏi và thử **Tắt tiếng ngay** hoặc **Chuyển sang trạng thái tĩnh ngay**. Giọng đọc phụ thuộc trình duyệt và giọng có sẵn trên máy. Nhật ký ghi các sự kiện theo thứ tự mới nhất trước và có nút **Làm mới nhật ký**.
+
 ## Xử lý lỗi thường gặp
 
 | Hiện tượng | Cách xử lý |
@@ -150,11 +157,13 @@ Thanh thời gian là giá trị giả lập do bạn đặt. Chỉ thao tác ch
 | `GET /api/health` | `200` và `{"status":"ok"}`. |
 | `POST /api/problems/scan` | `201` với `id`, `image_url`, `processed_image_url`, `detected_angle`, `ocr_text`, `confidence_note` khi gửi một ảnh qua trường `image` trong `multipart/form-data`. Vẫn hỗ trợ bản nháp nhập tay bằng JSON với `image_path` hoặc `ocr_text` và `topic` tùy chọn. |
 | `POST /api/problems/:id/rotate` | Nhận JSON `angle` là góc bù thêm theo bội số 15°, dựng lại ảnh từ bản gốc và chạy lại OCR trên cùng bài. |
+| `POST /api/robot/events` | Ghi `state`, `event_type`, `detail` tùy chọn và `problem_id` có thể bỏ trống hoặc gửi `null`. Trả `201` và sự kiện đã lưu. |
+| `GET /api/robot/events?limit=30` | Trả sự kiện theo thứ tự mới nhất trước, hỗ trợ giới hạn từ 1 đến 100. |
 | `GET /api/uploads/:filename` | Hiển thị ảnh mà `/api/problems/scan` đã lưu. |
 | `PATCH /api/problems/:id/confirm` | `200` và bài toán đã cập nhật. JSON cần `confirmed_text` và có thể kèm `topic`. |
 | `PATCH /api/problems/:id/flag` | `200` với `id`, `needs_review`, `mistake_note`. Gửi `needs_review` kiểu boolean, `mistake_note` tối đa 500 ký tự hoặc cả hai. Gửi `null` hoặc chuỗi trống để xóa ghi chú. |
 | `POST /api/problems/:id/solve` | Nhận JSON với `mode` bằng `hint` hoặc `full`. Trả `200` với `problem_id`, `revision`, `mode`, `steps`. Các bước đã lưu được dùng lại theo đề, phiên bản và chế độ. |
-| `POST /api/problems/:id/chat` | Nhận JSON với `message`, `mode` tùy chọn (mặc định `hint`) và `step_number` tùy chọn. Trả `200` với `problem_id`, `revision`, `user_message` và `assistant_message`. Hai tin nhắn được lưu cùng nhau sau khi Gemini trả lời. |
+| `POST /api/problems/:id/chat` | Nhận JSON với `message`, `mode` tùy chọn (mặc định `hint`), `step_number` tùy chọn và `work_id` tùy chọn để kèm OCR của ảnh vở đã quét. Trả `200` với `problem_id`, `revision`, `user_message` và `assistant_message`. Hai tin nhắn được lưu cùng nhau sau khi Gemini trả lời. |
 | `GET /api/problems` | `200` và tất cả bản quét, mới nhất trước, kèm `image_url`, `is_solved`, `needs_review` và `mistake_note`. |
 | `GET /api/problems/:id` | `200` với ảnh qua `image_url`, `confirmed_text`, `solution_steps` và `chat_messages` của phiên bản hiện tại. `archived_sessions` có các bước và tin nhắn từ các phiên bản trước. |
 
