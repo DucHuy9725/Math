@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { jsonRequest, requestJson } from './api.js';
 import { MathPreview } from './MathPreview.jsx';
 import { ProblemPhoto } from './ProblemPhoto.jsx';
-import { regionInset, useNotebookWatch } from './useNotebookWatch.js';
+import { captureNotebookRegion, notebookRegion, regionInset, useNotebookWatch } from './useNotebookWatch.js';
 
 const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
 const stopTracks = (stream) => stream?.getTracks().forEach((track) => track.stop());
@@ -13,7 +13,7 @@ const watchMessages = {
   unavailable: 'Trình duyệt chưa đọc được vùng vở',
 };
 
-export function NotebookScanner({ scan, onScan, onEvent, onOpenScan, watch }) {
+export function NotebookScanner({ scan, onScan, onEvent, onOpenScan, onCheckDraft, checkingDraft, watch }) {
   const video = useRef(null);
   const sampleCanvas = useRef(null);
   const input = useRef(null);
@@ -31,6 +31,7 @@ export function NotebookScanner({ scan, onScan, onEvent, onOpenScan, watch }) {
   const reading = useNotebookWatch(video, sampleCanvas, watch.enabled && camera === 'open' && Boolean(videoReady), {
     ...watch, threshold,
   });
+  const canCheckDraft = watch.hasProblem && (camera === 'open' ? videoReady : file);
 
   useEffect(() => () => {
     cameraRequest.current = null;
@@ -178,6 +179,10 @@ export function NotebookScanner({ scan, onScan, onEvent, onOpenScan, watch }) {
         }} />
         Theo dõi tự động qua Webcam (Auto-Watch)
       </label>
+      <label className="robot-check">
+        <input type="checkbox" checked={watch.autoCheck} onChange={(event) => watch.onToggleAutoCheck(event.target.checked)} />
+        Tự soi nháp khi đứng bút
+      </label>
       <div className="robot-range-label">
         <label htmlFor="notebook-watch-threshold">Ngưỡng đứng bút</label>
         <output htmlFor="notebook-watch-threshold">{threshold} giây</output>
@@ -208,13 +213,19 @@ export function NotebookScanner({ scan, onScan, onEvent, onOpenScan, watch }) {
         {file && !scan && camera === 'closed' && (
           <button type="button" disabled={Boolean(busy)} onClick={() => upload(file, source)}>Quét ảnh vở</button>
         )}
+        <button type="button" disabled={!canCheckDraft || Boolean(busy) || checkingDraft} onClick={() => {
+          if (camera !== 'open') { onCheckDraft(file); return; }
+          const frame = video.current;
+          onCheckDraft(() => captureNotebookRegion(frame, notebookRegion(frame)));
+        }}>Kiểm tra bài nháp</button>
       </div>
+      {!watch.hasProblem && <small>Mở một đề đã xác nhận để đối chiếu bài nháp.</small>}
       {camera === 'opening' && <p className="muted" role="status">Đang chờ quyền webcam…</p>}
       {camera === 'open' && (
         <div className="notebook-video" style={{ '--camera-ratio': videoReady || 1.33, '--roi-inset': `${regionInset * 100}%` }}>
           <video ref={video} muted autoPlay playsInline aria-label="Hình xem trước webcam"
             onLoadedData={(event) => setVideoReady(event.target.videoWidth / event.target.videoHeight)} />
-          {watch.enabled && <span className="notebook-roi" aria-hidden="true" />}
+          <span className="notebook-roi" aria-hidden="true" />
         </div>
       )}
       {busy === 'scan' && <p className="muted" role="status">Đang quét ảnh vở…</p>}

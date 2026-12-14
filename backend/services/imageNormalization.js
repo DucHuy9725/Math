@@ -117,16 +117,22 @@ async function enhance(image, angle) {
   return output.resize(maxSide, maxSide, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 92 }).toBuffer();
 }
 
-export async function normalizeProblemImage(original) {
+export async function normalizeProblemImage(original, { signal } = {}) {
   const image = await decodeImage(original);
   const deskew = await estimateDeskew(image);
   const candidates = await Promise.all([0, 90, 180, 270].map((angle) => (
     sharp(image).rotate(deskew + angle, { background: white }).resize(620, 620, { fit: 'inside', withoutEnlargement: true })
       .jpeg({ quality: 84 }).toBuffer()
   )));
-  const direction = await detectReadingDirection(candidates);
+  signal?.throwIfAborted();
+  const direction = await detectReadingDirection(candidates, signal);
   const angle = wrapAngle(deskew + (direction ?? 0));
   return { buffer: await enhance(image, angle), angle, uncertain: direction === null };
+}
+
+export async function prepareNotebookRegion(original) {
+  const image = await decodeImage(original);
+  return enhance(image, await estimateDeskew(image));
 }
 
 export async function rotateProblemImage(original, totalAngle) {

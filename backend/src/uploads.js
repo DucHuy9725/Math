@@ -6,12 +6,23 @@ import multer from 'multer';
 
 const uploadDirectory = fileURLToPath(new URL('../uploads/', import.meta.url));
 const imageFilename = /^(?:processed_)?[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}\.(?:jpg|png|webp)$/;
-const uploadImage = multer({
+const makeImageUpload = (fields) => multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 8 * 1024 * 1024, files: 1, fields: 0 },
+  limits: { fileSize: 8 * 1024 * 1024, files: 1, fields, fieldSize: 32 },
 }).single('image');
 
+const uploadImage = makeImageUpload(0);
+const uploadDraft = makeImageUpload(1);
+
 export function receiveProblemImage(req, res, next) {
+  return receiveImage(req, res, next, uploadImage);
+}
+
+export function receiveDraftImage(req, res, next) {
+  return receiveImage(req, res, next, uploadDraft);
+}
+
+function receiveImage(req, res, next, upload) {
   if (req.is('application/json')) return next();
   if (!req.is('multipart/form-data')) {
     return res.status(415).json({ error: 'Hãy gửi ảnh bằng multipart/form-data với trường image.' });
@@ -24,7 +35,7 @@ export function receiveProblemImage(req, res, next) {
     return res.status(403).json({ error: 'Chỉ có thể tải ảnh từ ứng dụng trên máy này.' });
   }
 
-  uploadImage(req, res, (error) => {
+  upload(req, res, (error) => {
     if (!error) return next();
     if (error.code === 'LIMIT_FILE_SIZE') {
       return res.status(413).json({ error: 'Ảnh vượt quá giới hạn 8 MB.' });

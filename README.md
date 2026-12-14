@@ -148,6 +148,15 @@ Thanh thời gian là giá trị giả lập do bạn đặt. Chỉ thao tác ch
 
 Ngưỡng mặc định là 60 giây. Trình duyệt lấy một mẫu vùng vở mỗi giây để đo chuyển động tại chỗ và tạm dừng khi tab ở nền. Ảnh vùng vở chỉ được gửi khi kích hoạt gợi ý. Ảnh tự động không tạo bản nháp trong lịch sử. Chuyển động là tín hiệu gần đúng, nên tay che trang hoặc camera dịch chuyển cũng có thể làm bộ đếm về 0.
 
+### Thử chẩn đoán một dòng biến đổi sai
+
+1. Mở đề đã xác nhận `Giải $x + 2 = 5$`. Ghi nháp hai dòng `$x+2=5$` và `$x=5+2$`. Có thể nhập hai dòng này vào **Kiểm tra bài nháp** trong **Học bài** để thử mà không cần camera.
+2. Hoặc vào **Giả lập Robot bàn học**, đặt vở trong khung webcam hay chọn ảnh vở, rồi bấm **Kiểm tra bài nháp** trong **Vùng quét vở**. Kiểm tra thẻ **Chẩn đoán bài nháp** nêu dòng `$x=5+2$`, giải thích dấu và đặt một câu hỏi để em tự sửa.
+3. Bấm **Đã hiểu, em tự sửa bước này** để trở về `OBSERVING`. Kiểm tra mục **Dạng lỗi hay gặp** và sự kiện **Đã chẩn đoán bài nháp** trong nhật ký.
+4. Để thử tự động, bật **Tự soi nháp khi đứng bút**, **Bật chế độ gợi ý nhẹ** và **Auto-Watch**. Chọn **Test nhanh 10s** rồi dừng viết. Pipeline tự động căn độ nghiêng cục bộ và dùng một yêu cầu Gemini để đọc chiều ảnh, kiểm tra và gợi ý. Kiểm tra ảnh thủ công dùng bước chọn chiều đọc của pipeline đa góc trước lượt chẩn đoán.
+
+Hệ thống chỉ ghi nhận dạng lỗi khi có một điểm sai hoặc điểm kẹt cụ thể. Với ảnh chưa đủ rõ, thẻ chẩn đoán yêu cầu làm rõ và không tăng thống kê lỗi. Đối chiếu dòng được trích với vở trước khi sửa bài.
+
 ## Xử lý lỗi thường gặp
 
 | Hiện tượng | Cách xử lý |
@@ -169,6 +178,8 @@ Ngưỡng mặc định là 60 giây. Trình duyệt lấy một mẫu vùng v�
 | `POST /api/robot/events` | Ghi `state`, `event_type`, `detail` tùy chọn và `problem_id` có thể bỏ trống hoặc gửi `null`. Trả `201` và sự kiện đã lưu. |
 | `GET /api/robot/events?limit=30` | Trả sự kiện theo thứ tự mới nhất trước, hỗ trợ giới hạn từ 1 đến 100. |
 | `POST /api/problems/:id/auto-nudge` | Nhận một ảnh vùng vở từ trường `image` trong `multipart/form-data`, gọi Gemini một lần và trả `{ "hint": "..." }` cho đề đã xác nhận. |
+| `POST /api/problems/:id/check-draft` | Nhận `image` qua `multipart/form-data` hoặc `draftText` qua JSON. `triggerSource` nhận `manual` hay `auto_watch`. Trả `status`, `error_step`, `error_type`, `explanation`, `hint` và `mistake_id` nếu ghi nhận lỗi hay điểm kẹt. |
+| `GET /api/mistakes?limit=10` | Trả `most_common` theo số lượt giảm dần và `recent` theo thời gian mới nhất trước. |
 | `GET /api/uploads/:filename` | Hiển thị ảnh mà `/api/problems/scan` đã lưu. |
 | `PATCH /api/problems/:id/confirm` | `200` và bài toán đã cập nhật. JSON cần `confirmed_text` và có thể kèm `topic`. |
 | `PATCH /api/problems/:id/flag` | `200` với `id`, `needs_review`, `mistake_note`. Gửi `needs_review` kiểu boolean, `mistake_note` tối đa 500 ký tự hoặc cả hai. Gửi `null` hoặc chuỗi trống để xóa ghi chú. |

@@ -4,7 +4,8 @@ import { transcribeProblemImage } from '../services/aiService.js';
 import { suggestFromNotebook } from '../services/autoNudge.js';
 import { normalizeProblemImage, rotateProblemImage, wrapAngle } from '../services/imageNormalization.js';
 import { createTutorHandlers } from './tutor.js';
-import { getImageFormat, getProblemImageUrl, readOriginalImage, receiveProblemImage, removeProcessedImage, saveProblemImage } from './uploads.js';
+import { createDraftChecker } from './draftChecks.js';
+import { getImageFormat, getProblemImageUrl, readOriginalImage, receiveDraftImage, receiveProblemImage, removeProcessedImage, saveProblemImage } from './uploads.js';
 
 const maxNoteLength = 500;
 const selectProblems = `
@@ -215,6 +216,7 @@ export function createProblemsRouter(db) {
 
   router.post('/:id/solve', requireJson, tutor.solve);
   router.post('/:id/chat', requireJson, tutor.chat);
+  router.post('/:id/check-draft', receiveDraftImage, createDraftChecker(db));
   router.post('/:id/auto-nudge', receiveProblemImage, async (req, res) => {
     const text = req.problem.confirmed_text?.trim();
     if (!text) return res.status(409).json({ error: 'Hãy xác nhận đề bài trước khi bật gợi ý tự động.' });
