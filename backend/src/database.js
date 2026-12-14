@@ -39,6 +39,9 @@ export function openDatabase() {
         confirmed_revision: 'INTEGER NOT NULL DEFAULT 1 CHECK (confirmed_revision > 0)',
         needs_review: 'INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1))',
         mistake_note: 'TEXT',
+        processed_image_path: 'TEXT',
+        detected_angle: 'REAL',
+        manual_angle: 'REAL NOT NULL DEFAULT 0',
       });
       addMissingColumns(db, 'chat_messages', {
         problem_revision: 'INTEGER NOT NULL DEFAULT 1 CHECK (problem_revision > 0)',

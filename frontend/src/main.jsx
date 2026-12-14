@@ -3,7 +3,9 @@ import { createRoot } from 'react-dom/client';
 import { requestJson, jsonRequest } from './api.js';
 import { MathPreview } from './MathPreview.jsx';
 import { ProblemHistory } from './ProblemHistory.jsx';
+import { ProblemPhoto } from './ProblemPhoto.jsx';
 import { ReviewForm } from './ReviewForm.jsx';
+import { RobotSimulator } from './RobotSimulator.jsx';
 import { TutorPanel } from './TutorPanel.jsx';
 import './styles.css';
 
@@ -46,7 +48,7 @@ function App() {
         setText(result.confirmed_text ?? result.ocr_text ?? '');
         setSaved(result.confirmed_text ? result : null);
         setOpenedSession((previous) => previous + 1);
-        setView('study');
+        setView((current) => current === 'history' ? 'study' : current);
         rememberProblem(result.id);
       } catch (requestError) {
         if (!controller.signal.aborted) setError({ area: 'restore', message: requestError.message });
@@ -137,7 +139,23 @@ function App() {
     setDraft((current) => current?.id === review.id ? { ...current, ...review } : current);
   }
 
+  async function rotateImage(angle) {
+    if (!draft?.id || pending || requestedId) throw new Error('Hãy đợi thao tác hiện tại hoàn tất rồi thử lại.');
+    setPending('rotate');
+    try {
+      const result = await requestJson(`/api/problems/${draft.id}/rotate`, jsonRequest('POST', { angle }));
+      setDraft((current) => ({ ...current, ...result }));
+      if (!saved) setText((current) => current === (draft.ocr_text ?? '') ? result.ocr_text : current);
+    } finally {
+      setPending(null);
+    }
+  }
+
   const imageUrl = draft?.image_url ?? (file ? previewUrl : '');
+  const photo = imageUrl ? {
+    imageUrl, processedUrl: draft?.processed_image_url, detectedAngle: draft?.detected_angle, manualAngle: draft?.manual_angle,
+    caption: file?.name ?? 'Ảnh đã lưu', onRotate: draft?.id ? rotateImage : undefined, disabled: isBusy, processing: pending === 'rotate',
+  } : null;
   const hasUnsavedEdits = saved && saved.confirmed_text !== text.trim();
 
   return (
@@ -150,12 +168,17 @@ function App() {
             aria-controls="study-view" onClick={() => setView('study')}>Học bài</button>
           <button type="button" className="secondary" aria-current={view === 'history' ? 'page' : undefined}
             aria-controls="history-view" onClick={() => setView('history')}>Lịch sử học tập</button>
+          <button type="button" className="secondary" aria-current={view === 'robot' ? 'page' : undefined}
+            aria-controls="robot-view" onClick={() => setView('robot')}>Giả lập Robot bàn học</button>
         </nav>
         {requestedId && <p className="muted" role="status">Đang mở bài đã lưu…</p>}
         {error?.area === 'restore' && <p className="feedback error" role="alert">{error.message}</p>}
       </header>
 
       <ProblemHistory active={view === 'history'} onOpen={setRequestedId} disabled={isBusy} />
+
+      {view === 'robot' && <RobotSimulator problemId={saved?.id} photo={draft?.id ? photo : null} onOpenHistory={() => setView('history')}
+        onOpenScan={(id) => { setView('study'); setRequestedId(id); }} />}
 
       <div id="study-view" className="columns" hidden={view !== 'study'}>
         <div className="panel">
@@ -183,12 +206,7 @@ function App() {
               }}
               onDrop={dropFile}
             >
-              {imageUrl && (
-                <figure className="photo">
-                  <img src={imageUrl} alt="Ảnh đề bài đã chọn" />
-                  <figcaption>{file?.name ?? 'Ảnh đã lưu'}</figcaption>
-                </figure>
-              )}
+              {photo && <ProblemPhoto key={draft?.id ?? imageUrl} {...photo} />}
               {!file && !imageUrl && <p>Kéo thả ảnh đề bài vào đây</p>}
               <button type="button" className="secondary" disabled={isBusy} onClick={() => fileInput.current.click()}>
                 {file || imageUrl ? 'Chọn ảnh khác' : 'Chọn ảnh'}
@@ -209,6 +227,9 @@ function App() {
           <form className="panel-section editor" onSubmit={confirmProblem} aria-labelledby="editor-title">
             <h2 id="editor-title"><label htmlFor="problem-text">Nội dung đề bài</label></h2>
             {draft?.confidence_note && <p className="feedback warning" role="status">{draft.confidence_note}</p>}
+            {saved && draft?.manual_angle !== undefined && draft?.processed_image_url && draft.ocr_text && draft.ocr_text !== text && (
+              <button type="button" className="secondary" disabled={isBusy} onClick={() => setText(draft.ocr_text)}>Đưa bản OCR vào ô chỉnh sửa</button>
+            )}
             <textarea
               id="problem-text"
               rows="5"

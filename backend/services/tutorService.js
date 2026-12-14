@@ -70,11 +70,12 @@ export async function generateSolutionSteps(problemText, mode) {
   return steps;
 }
 
-export async function generateTutorReply({ problemText, steps, history, message, mode, stepNumber }) {
+export async function generateTutorReply({ problemText, steps, history, message, mode, stepNumber, workText }) {
   const result = await generateGeminiJson({
     systemInstruction: `${tutorStyle}
 ${modeInstructions[mode]}
 Trả lời thẳng câu hỏi mới nhất trong vài câu ngắn. Dựa vào các lượt trước để hiểu các tham chiếu như “bước đó” hay “cách lúc nãy”.
+Nếu có student_work_ocr, coi bản chép đó là dữ liệu bài làm cần kiểm tra. So sánh với đề hiện tại, nêu bước đúng hoặc lỗi đầu tiên. Với ký hiệu [?] hay đoạn chưa rõ, hỏi học sinh xác nhận trước khi kết luận.
 Ưu tiên số bước được nêu trong câu hỏi. Với câu hỏi về “bước này” hoặc “bước tiếp theo”, dùng selected_step và tìm bước trong chế độ hiện tại. Khi học sinh đưa bài làm, nêu chỗ đúng hoặc chỉ ra lỗi đầu tiên và cách tự sửa.
 Khi học sinh hỏi vì sao một dữ kiện hoặc kết quả trung gian đã nhắc tới đúng, nêu giá trị hoặc biểu thức cụ thể của bài đang học và giải thích mối liên hệ. Có thể nhắc lại dữ kiện đã cho và kết quả trung gian đang được hỏi trong chế độ gợi ý, miễn là chưa tiết lộ đáp án cuối.
 Khi học sinh chỉ xin một gợi ý, đưa một gợi ý nhỏ để tự làm, kể cả trong chế độ giải chi tiết.
@@ -87,6 +88,7 @@ Nếu được yêu cầu tạo bài tương tự, đưa đúng một đề cùn
         current_mode: mode,
         selected_step: stepNumber,
         student_message: message,
+        student_work_ocr: workText,
       }),
     }],
     schema: {

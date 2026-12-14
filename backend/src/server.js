@@ -1,6 +1,7 @@
 import express from 'express';
 import { openDatabase } from './database.js';
 import { createProblemsRouter } from './problems.js';
+import { createRobotEventsRouter } from './robotEvents.js';
 import { serveProblemImage } from './uploads.js';
 
 const host = '127.0.0.1';
@@ -26,6 +27,7 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.use('/api/problems', createProblemsRouter(db));
+app.use('/api/robot/events', createRobotEventsRouter(db));
 app.get('/api/uploads/:filename', serveProblemImage);
 app.use((_req, res) => res.status(404).json({ error: 'Route not found' }));
 
