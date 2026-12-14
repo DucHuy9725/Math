@@ -6,6 +6,7 @@ import { ProblemHistory } from './ProblemHistory.jsx';
 import { ProblemPhoto } from './ProblemPhoto.jsx';
 import { ReviewForm } from './ReviewForm.jsx';
 import { RobotSimulator } from './RobotSimulator.jsx';
+import { StudyDraftCheck } from './DraftDiagnosis.jsx';
 import { TutorPanel } from './TutorPanel.jsx';
 import './styles.css';
 
@@ -254,6 +255,7 @@ function App() {
 
         <div className="study-sidebar">
           {draft && <ReviewForm key={`${draft.id}:${openedSession}`} problem={draft} onSaved={applyReview} disabled={isBusy} />}
+          {saved && <StudyDraftCheck key={`draft-check-${saved.id}:${saved.confirmed_revision}`} problemId={saved.id} />}
           {saved ? (
             <TutorPanel key={`${saved.id}:${saved.confirmed_revision}:${openedSession}`}
               problem={saved} hasUnsavedEdits={hasUnsavedEdits} />

@@ -6,6 +6,7 @@ import { ProblemPhoto } from './ProblemPhoto.jsx';
 import { NotebookScanner } from './NotebookScanner.jsx';
 import { RobotEventLog, useRobotEventLog } from './RobotEventLog.jsx';
 import { captureNotebookRegion } from './useNotebookWatch.js';
+import { DraftDiagnosis, MistakeSummary, useDraftDiagnosis } from './DraftDiagnosis.jsx';
 import './robot.css';
 
 const displays = {
@@ -57,8 +58,8 @@ export function RobotSimulator({ problemId, photo, onOpenHistory, onOpenScan }) 
   const [scan, setScan] = useState(null);
   const [voice, setVoice] = useState(false);
   const [voiceError, setVoiceError] = useState('');
-  const [autoHint, setAutoHint] = useState('');
-  const nudgeRequest = useRef(null);
+  const [autoCheck, setAutoCheck] = useState(true);
+  const diagnosis = useDraftDiagnosis(problemId);
   const phase = robotPhase(state);
   const display = displays[phase];
   const previousPhase = useRef(phase);
@@ -75,7 +76,7 @@ export function RobotSimulator({ problemId, photo, onOpenHistory, onOpenScan }) 
   }
 
   useEffect(() => () => stopReading(), []);
-  useEffect(() => () => nudgeRequest.current?.abort(), [problemId]);
+  useEffect(() => { if (diagnosis.result) log.refresh(); }, [diagnosis.result]);
 
   useEffect(() => {
     phaseNow.current = phase;
@@ -93,7 +94,7 @@ export function RobotSimulator({ problemId, photo, onOpenHistory, onOpenScan }) 
 
   function act(action, eventType, detail) {
     if (eventType) record(eventType, detail);
-    if (['ask', 'call', 'quiet', 'write'].includes(action.type)) clearAutoHint();
+    if (['ask', 'call', 'quiet', 'write'].includes(action.type)) diagnosis.clear();
     if (action.type === 'quiet' || action.type === 'write') {
       phaseNow.current = 'OBSERVING';
       stopReading();
@@ -101,39 +102,24 @@ export function RobotSimulator({ problemId, photo, onOpenHistory, onOpenScan }) 
     dispatch(action);
   }
 
-  function clearAutoHint() {
-    nudgeRequest.current?.abort();
-    nudgeRequest.current = null;
-    setAutoHint('');
+  function clearAutoDiagnosis() {
+    if (diagnosis.source === 'auto_watch') diagnosis.clear();
   }
 
-  async function requestAutoHint(video, region, seconds) {
-    if (nudgeRequest.current) return;
-    const controller = new AbortController();
-    nudgeRequest.current = controller;
+  function checkAutoDraft(video, region, seconds) {
     dispatch({ type: 'auto_trigger', seconds });
     log.record('NUDGING', 'AUTO_NUDGE_TRIGGERED', `Đứng bút ${seconds} giây`);
-    setAutoHint('Đang chuẩn bị một gợi ý nhỏ…');
+    diagnosis.check(() => captureNotebookRegion(video, region), 'auto_watch');
+  }
 
-    try {
-      const image = await captureNotebookRegion(video, region);
-      if (controller.signal.aborted) return;
-      if (!image) throw new Error('Không chụp được vùng vở.');
-      const form = new FormData();
-      form.append('image', image, 'vung-vo.jpg');
-      const result = await requestJson(`/api/problems/${problemId}/auto-nudge`, {
-        method: 'POST', body: form, signal: controller.signal,
-      });
-      if (!controller.signal.aborted) setAutoHint(result.hint);
-    } catch (error) {
-      if (!controller.signal.aborted) setAutoHint(error.message);
-    } finally {
-      if (nudgeRequest.current === controller) nudgeRequest.current = null;
-    }
+  function checkManualDraft(input) {
+    if (!problemId || diagnosis.pending) return;
+    dispatch({ type: 'call' });
+    diagnosis.check(input);
   }
 
   function changeWatch(enabled) {
-    if (!enabled) clearAutoHint();
+    if (!enabled) clearAutoDiagnosis();
     dispatch({ type: 'watch', enabled });
   }
 
@@ -191,7 +177,6 @@ export function RobotSimulator({ problemId, photo, onOpenHistory, onOpenScan }) 
         </footer>
         {phase === 'NUDGING' && (
           <>
-            {state.autoNudge && <p className="robot-auto-hint">{autoHint}</p>}
             <div className="robot-nudge">
               {state.autoNudge ? (
                 <button type="button" className="secondary" onClick={() => act({ type: 'call' }, 'tutor_called')}>Mở khung gia sư</button>
@@ -203,13 +188,18 @@ export function RobotSimulator({ problemId, photo, onOpenHistory, onOpenScan }) 
           </>
         )}
       </section>
-      <NotebookScanner scan={scan} onScan={setScan} onEvent={record} onOpenScan={onOpenScan} watch={{
-        enabled: state.watching, hasProblem: Boolean(problemId),
-        canNudge: Boolean(problemId && state.gentle && !state.dismissed && phase === 'OBSERVING'),
+      <NotebookScanner scan={scan} onScan={setScan} onEvent={record} onOpenScan={onOpenScan}
+        onCheckDraft={checkManualDraft} checkingDraft={diagnosis.pending} watch={{
+        enabled: state.watching, hasProblem: Boolean(problemId), autoCheck,
+        canNudge: Boolean(problemId && autoCheck && state.gentle && !state.dismissed && !diagnosis.pending && phase === 'OBSERVING'),
         onToggle: changeWatch,
-        onMotion: () => { if (state.autoNudge) clearAutoHint(); dispatch({ type: 'auto_motion' }); },
-        onSuspend: () => { clearAutoHint(); dispatch({ type: 'auto_suspend' }); },
-        onTrigger: requestAutoHint,
+        onToggleAutoCheck: (enabled) => {
+          setAutoCheck(enabled);
+          if (!enabled) { clearAutoDiagnosis(); dispatch({ type: 'auto_suspend' }); }
+        },
+        onMotion: () => { clearAutoDiagnosis(); dispatch({ type: 'auto_motion' }); },
+        onSuspend: () => { clearAutoDiagnosis(); dispatch({ type: 'auto_suspend' }); },
+        onTrigger: checkAutoDraft,
       }} />
       {photo && (
         <section className="panel panel-section" aria-labelledby="robot-photo-title">
@@ -245,7 +235,7 @@ export function RobotSimulator({ problemId, photo, onOpenHistory, onOpenScan }) 
             )}
             <label className="robot-check">
               <input type="checkbox" checked={state.gentle} onChange={(event) => {
-                if (!event.target.checked) clearAutoHint();
+                if (!event.target.checked) clearAutoDiagnosis();
                 dispatch({ type: 'gentle', enabled: event.target.checked });
               }} />
               Bật chế độ gợi ý nhẹ
@@ -292,10 +282,12 @@ export function RobotSimulator({ problemId, photo, onOpenHistory, onOpenScan }) 
             Chuyển sang trạng thái tĩnh ngay
           </button>
         </section>
+        <DraftDiagnosis diagnosis={diagnosis} onAcknowledge={() => act({ type: 'quiet' }, 'draft_acknowledged')} />
         {phase === 'TUTORING' && (
           <RobotTutor key={problemId ?? 'empty'} problemId={problemId} level={state.level} command={state.command}
             onOpenHistory={onOpenHistory} onAnswer={readAnswer} />
         )}
+        <MistakeSummary refreshKey={diagnosis.result} />
         <RobotEventLog {...log} />
       </div>
     </section>

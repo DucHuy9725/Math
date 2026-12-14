@@ -193,6 +193,14 @@ button.history-open:hover:not(:disabled) { background: #f1f6fe; }
 .badge-review { color: #70490b; background: #fff2d2; }
 
 .study-sidebar { display: grid; gap: 1rem; min-width: 0; }
+.draft-diagnosis h3 { margin: 0.85rem 0 0.35rem; }
+.draft-diagnosis .badge { margin-left: 0.5rem; }
+.draft-diagnosis button { margin-top: 0.8rem; }
+.draft-summary ul { padding: 0; list-style: none; margin: 0.65rem 0 0; }
+.draft-summary li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.35rem; padding: 0.5rem 0; border-top: 1px solid var(--line); }
+.study-draft summary { cursor: pointer; font-weight: 650; }
+.study-draft form { margin-top: 0.75rem; }
+.study-draft label, .study-draft input[type='file'] { display: block; max-width: 100%; margin-top: 0.4rem; }
 .review-panel > summary, .archived-sessions summary { cursor: pointer; font-weight: 650; }
 .review-panel > summary { padding: 0.9rem 1rem; }
 .review-panel > summary .badge { margin-left: 0.5rem; }

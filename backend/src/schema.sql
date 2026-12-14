@@ -48,3 +48,14 @@ CREATE TABLE IF NOT EXISTS robot_events (
   detail TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS mistake_patterns (
+  id INTEGER PRIMARY KEY,
+  problem_id INTEGER REFERENCES problems(id) ON DELETE SET NULL,
+  error_type TEXT NOT NULL CHECK (error_type IN (
+    'sign_error', 'domain_condition', 'integration_bounds', 'algebra_step', 'stuck_point', 'other_error'
+  )),
+  stuck_point TEXT NOT NULL,
+  hint_given TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
