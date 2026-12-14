@@ -39,14 +39,15 @@ function invalidGeminiResponse() {
   return geminiError(502, 'GEMINI_INVALID_RESPONSE', 'Gemini trả dữ liệu sai định dạng. Hãy thử lại.');
 }
 
-export async function generateGeminiJson({ parts, systemInstruction, schema }) {
+export async function generateGeminiJson({ parts, systemInstruction, schema, signal: cancellation }) {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || apiKey === 'your_key_here') {
     throw geminiError(503, 'GEMINI_KEY_MISSING', 'Chưa có Gemini API key. Hãy đặt GEMINI_API_KEY trong backend/.env rồi khởi động lại backend.');
   }
 
   const model = process.env.GEMINI_MODEL?.trim() || defaultModel;
-  const signal = AbortSignal.timeout(45_000);
+  const timeout = AbortSignal.timeout(45_000);
+  const signal = cancellation ? AbortSignal.any([cancellation, timeout]) : timeout;
   let response;
   let payload;
 
@@ -66,6 +67,7 @@ export async function generateGeminiJson({ parts, systemInstruction, schema }) {
     });
     payload = await response.json();
   } catch (error) {
+    if (cancellation?.aborted) throw error;
     if (signal.aborted) throw geminiError(504, 'GEMINI_TIMEOUT', 'Gemini phản hồi quá lâu. Hãy thử lại.');
     if (!response || (response.ok && !(error instanceof SyntaxError))) {
       throw geminiError(502, 'GEMINI_NETWORK_ERROR', 'Không kết nối được với Gemini. Hãy kiểm tra kết nối Internet rồi thử lại.');

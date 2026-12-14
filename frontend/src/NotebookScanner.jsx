@@ -2,23 +2,35 @@ import React, { useEffect, useRef, useState } from 'react';
 import { jsonRequest, requestJson } from './api.js';
 import { MathPreview } from './MathPreview.jsx';
 import { ProblemPhoto } from './ProblemPhoto.jsx';
+import { regionInset, useNotebookWatch } from './useNotebookWatch.js';
 
 const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
 const stopTracks = (stream) => stream?.getTracks().forEach((track) => track.stop());
 
-export function NotebookScanner({ scan, onScan, onEvent, onOpenScan }) {
+const watchMessages = {
+  waiting: 'Đang lấy mốc hình ảnh', writing: 'Phát hiện đang viết bài', idle: 'Chưa thấy chuyển động',
+  cooldown: 'Đang trong thời gian chờ giữa hai gợi ý', waitingForWriting: 'Đã gợi ý, đang chờ bạn viết tiếp',
+  unavailable: 'Trình duyệt chưa đọc được vùng vở',
+};
+
+export function NotebookScanner({ scan, onScan, onEvent, onOpenScan, watch }) {
   const video = useRef(null);
+  const sampleCanvas = useRef(null);
   const input = useRef(null);
   const cameraRequest = useRef(null);
   const liveStream = useRef(null);
   const uploadRequest = useRef(null);
   const [camera, setCamera] = useState('closed');
   const [videoReady, setVideoReady] = useState(false);
+  const [threshold, setThreshold] = useState(60);
   const [file, setFile] = useState(null);
   const [source, setSource] = useState('file');
   const [preview, setPreview] = useState('');
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState('');
+  const reading = useNotebookWatch(video, sampleCanvas, watch.enabled && camera === 'open' && Boolean(videoReady), {
+    ...watch, threshold,
+  });
 
   useEffect(() => () => {
     cameraRequest.current = null;
@@ -43,10 +55,12 @@ export function NotebookScanner({ scan, onScan, onEvent, onOpenScan }) {
     liveStream.current = null;
     setVideoReady(false);
     setCamera('closed');
+    watch.onToggle(false);
   }
 
   async function openCamera() {
     if (!navigator.mediaDevices?.getUserMedia) {
+      watch.onToggle(false);
       setError('Trình duyệt chưa hỗ trợ webcam tại địa chỉ này. Hãy mở ứng dụng trên localhost hoặc chọn ảnh có sẵn.');
       return;
     }
@@ -59,9 +73,14 @@ export function NotebookScanner({ scan, onScan, onEvent, onOpenScan }) {
       if (cameraRequest.current !== attempt) { stopTracks(stream); return; }
       liveStream.current = stream;
       setCamera('open');
+      stream.getVideoTracks()[0]?.addEventListener('ended', () => {
+        if (cameraRequest.current !== attempt) return;
+        closeCamera();
+        setError('Webcam đã ngắt kết nối. Hãy mở lại hoặc chọn ảnh có sẵn.');
+      }, { once: true });
     } catch (failure) {
       if (cameraRequest.current !== attempt) return;
-      setCamera('closed');
+      closeCamera();
       setError(failure.name === 'NotAllowedError'
         ? 'Webcam chưa được cấp quyền. Hãy bật quyền camera cho trang hoặc chọn ảnh có sẵn.'
         : 'Không mở được webcam. Hãy kiểm tra camera hoặc chọn ảnh có sẵn.');
@@ -151,6 +170,29 @@ export function NotebookScanner({ scan, onScan, onEvent, onOpenScan }) {
   return (
     <section className="panel panel-section notebook-scanner" aria-labelledby="notebook-scanner-title">
       <h2 id="notebook-scanner-title">Vùng quét vở</h2>
+      <label className="robot-check">
+        <input type="checkbox" checked={watch.enabled} disabled={Boolean(busy)} onChange={(event) => {
+          if (!event.target.checked) { closeCamera(); return; }
+          watch.onToggle(true);
+          if (camera === 'closed') openCamera();
+        }} />
+        Theo dõi tự động qua Webcam (Auto-Watch)
+      </label>
+      <div className="robot-range-label">
+        <label htmlFor="notebook-watch-threshold">Ngưỡng đứng bút</label>
+        <output htmlFor="notebook-watch-threshold">{threshold} giây</output>
+      </div>
+      <input id="notebook-watch-threshold" type="range" min="10" max="120" step="1" value={threshold}
+        onChange={(event) => setThreshold(event.target.valueAsNumber)} />
+      <button type="button" className="secondary" onClick={() => setThreshold(10)}>Test nhanh 10s</button>
+      {watch.enabled && (
+        <div className="notebook-watch-progress">
+          <p>{watchMessages[reading.status]} · {reading.seconds} / {threshold} giây</p>
+          <progress aria-label="Tiến trình đứng bút" max={threshold} value={Math.min(reading.seconds, threshold)} />
+          {!watch.hasProblem && <small>Mở một đề đã xác nhận để nhận gợi ý tự động.</small>}
+        </div>
+      )}
+      <canvas ref={sampleCanvas} hidden />
       <div className="robot-actions notebook-actions">
         <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => {
           chooseFile(event.target.files[0]);
@@ -168,7 +210,13 @@ export function NotebookScanner({ scan, onScan, onEvent, onOpenScan }) {
         )}
       </div>
       {camera === 'opening' && <p className="muted" role="status">Đang chờ quyền webcam…</p>}
-      {camera === 'open' && <video ref={video} muted autoPlay playsInline onLoadedData={() => setVideoReady(true)} aria-label="Hình xem trước webcam" />}
+      {camera === 'open' && (
+        <div className="notebook-video" style={{ '--camera-ratio': videoReady || 1.33, '--roi-inset': `${regionInset * 100}%` }}>
+          <video ref={video} muted autoPlay playsInline aria-label="Hình xem trước webcam"
+            onLoadedData={(event) => setVideoReady(event.target.videoWidth / event.target.videoHeight)} />
+          {watch.enabled && <span className="notebook-roi" aria-hidden="true" />}
+        </div>
+      )}
       {busy === 'scan' && <p className="muted" role="status">Đang quét ảnh vở…</p>}
       {error && <p className="feedback error" role="alert">{error}</p>}
       {(scan || (file && preview && camera === 'closed')) && (

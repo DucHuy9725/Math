@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import { Router } from 'express';
 import { transcribeProblemImage } from '../services/aiService.js';
+import { suggestFromNotebook } from '../services/autoNudge.js';
 import { normalizeProblemImage, rotateProblemImage, wrapAngle } from '../services/imageNormalization.js';
 import { createTutorHandlers } from './tutor.js';
 import { getImageFormat, getProblemImageUrl, readOriginalImage, receiveProblemImage, removeProcessedImage, saveProblemImage } from './uploads.js';
@@ -214,6 +215,24 @@ export function createProblemsRouter(db) {
 
   router.post('/:id/solve', requireJson, tutor.solve);
   router.post('/:id/chat', requireJson, tutor.chat);
+  router.post('/:id/auto-nudge', receiveProblemImage, async (req, res) => {
+    const text = req.problem.confirmed_text?.trim();
+    if (!text) return res.status(409).json({ error: 'Hãy xác nhận đề bài trước khi bật gợi ý tự động.' });
+    const image = req.file?.buffer;
+    const format = image && getImageFormat(image);
+    if (!format) return res.status(400).json({ error: 'Hãy gửi một ảnh hợp lệ từ vùng vở.' });
+    const controller = new AbortController();
+    const onClose = () => controller.abort();
+    res.once('close', onClose);
+    try {
+      const hint = await suggestFromNotebook(text, image, format.mimeType, controller.signal);
+      if (!controller.signal.aborted) res.json({ hint });
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
+    } finally {
+      res.off('close', onClose);
+    }
+  });
 
   return router;
 }

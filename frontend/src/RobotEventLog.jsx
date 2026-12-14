@@ -4,6 +4,7 @@ import { jsonRequest, requestJson } from './api.js';
 const api = '/api/robot/events';
 const limit = 15;
 const eventLabels = {
+  AUTO_NUDGE_TRIGGERED: 'Đã kích hoạt gợi ý tự động',
   session_started: 'Mở giả lập', state_changed: 'Chuyển trạng thái', tutor_called: 'Gọi gia sư',
   hint_requested: 'Xin gợi ý nhẹ', next_requested: 'Xin giải tiếp', quick_question: 'Hỏi nhanh',
   nudge_shown: 'Hiện tín hiệu gợi ý', nudge_dismissed: 'Bỏ qua tín hiệu', quiet_requested: 'Về trạng thái tĩnh',
