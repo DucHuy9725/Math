@@ -22,7 +22,7 @@ export function createRobotEventsRouter(db) {
       return res.status(415).json({ error: 'Hãy gửi sự kiện dưới dạng JSON.' });
     }
     const { problem_id: problemId = null, state, event_type: type, detail = '' } = req.body ?? {};
-    if (!states.has(state) || typeof type !== 'string' || !/^[a-z][a-z0-9_]{0,47}$/.test(type)
+    if (!states.has(state) || typeof type !== 'string' || (type !== 'AUTO_NUDGE_TRIGGERED' && !/^[a-z][a-z0-9_]{0,47}$/.test(type))
         || typeof detail !== 'string' || detail.length > 500
         || (problemId !== null && (!Number.isSafeInteger(problemId) || problemId < 1))) {
       return res.status(400).json({ error: 'Thông tin sự kiện robot không hợp lệ.' });

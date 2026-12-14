@@ -139,6 +139,15 @@ Thanh thời gian là giá trị giả lập do bạn đặt. Chỉ thao tác ch
 3. Bấm **Xem lại bài nháp em vừa viết** để gia sư đối chiếu bản OCR với đề đang mở. Thử tiếp **Tại sao bước này đổi dấu?** hoặc **Gợi ý nhẹ bước tiếp theo**. Nếu chưa có đề đang mở, có thể chọn một bài từ lịch sử hoặc mở bản quét trong **Học bài** và xác nhận làm đề mới.
 4. Bật **Đọc ngắn phản hồi gia sư**, gửi thêm một câu hỏi và thử **Tắt tiếng ngay** hoặc **Chuyển sang trạng thái tĩnh ngay**. Giọng đọc phụ thuộc trình duyệt và giọng có sẵn trên máy. Nhật ký ghi các sự kiện theo thứ tự mới nhất trước và có nút **Làm mới nhật ký**.
 
+### Thử Auto-Watch trong 10 giây
+
+1. Mở một đề đã xác nhận, vào **Giả lập Robot bàn học** và bật **Bật chế độ gợi ý nhẹ** trong bảng điều khiển. Trong **Vùng quét vở**, bấm **Test nhanh 10s** rồi bật **Theo dõi tự động qua Webcam**.
+2. Cấp quyền camera và căn vở trong viền mờ. Viết trong khung, kiểm tra trạng thái **Phát hiện đang viết bài** và bộ đếm về 0. Tạm dừng chuyển động trong khung đến khi đạt 10 giây.
+3. Robot chuyển sang `NUDGING` và hiện một câu gợi mở. Mở **Nhật ký robot** để kiểm tra `AUTO_NUDGE_TRIGGERED`, hoặc lọc `auto-nudge` trong tab **Network** của DevTools để thấy yêu cầu gửi một ảnh vùng vở khi chạm ngưỡng.
+4. Tiếp tục đứng bút rồi bấm **Bỏ qua**. Cùng đợt đứng bút sẽ không phát sinh yêu cầu mới. Viết tiếp để đặt lại bộ đếm. Giữa hai lần gợi ý tự động có thời gian chờ tối thiểu 30 giây. Tắt Auto-Watch để dừng camera.
+
+Ngưỡng mặc định là 60 giây. Trình duyệt lấy một mẫu vùng vở mỗi giây để đo chuyển động tại chỗ và tạm dừng khi tab ở nền. Ảnh vùng vở chỉ được gửi khi kích hoạt gợi ý. Ảnh tự động không tạo bản nháp trong lịch sử. Chuyển động là tín hiệu gần đúng, nên tay che trang hoặc camera dịch chuyển cũng có thể làm bộ đếm về 0.
+
 ## Xử lý lỗi thường gặp
 
 | Hiện tượng | Cách xử lý |
@@ -159,6 +168,7 @@ Thanh thời gian là giá trị giả lập do bạn đặt. Chỉ thao tác ch
 | `POST /api/problems/:id/rotate` | Nhận JSON `angle` là góc bù thêm theo bội số 15°, dựng lại ảnh từ bản gốc và chạy lại OCR trên cùng bài. |
 | `POST /api/robot/events` | Ghi `state`, `event_type`, `detail` tùy chọn và `problem_id` có thể bỏ trống hoặc gửi `null`. Trả `201` và sự kiện đã lưu. |
 | `GET /api/robot/events?limit=30` | Trả sự kiện theo thứ tự mới nhất trước, hỗ trợ giới hạn từ 1 đến 100. |
+| `POST /api/problems/:id/auto-nudge` | Nhận một ảnh vùng vở từ trường `image` trong `multipart/form-data`, gọi Gemini một lần và trả `{ "hint": "..." }` cho đề đã xác nhận. |
 | `GET /api/uploads/:filename` | Hiển thị ảnh mà `/api/problems/scan` đã lưu. |
 | `PATCH /api/problems/:id/confirm` | `200` và bài toán đã cập nhật. JSON cần `confirmed_text` và có thể kèm `topic`. |
 | `PATCH /api/problems/:id/flag` | `200` với `id`, `needs_review`, `mistake_note`. Gửi `needs_review` kiểu boolean, `mistake_note` tối đa 500 ký tự hoặc cả hai. Gửi `null` hoặc chuỗi trống để xóa ghi chú. |

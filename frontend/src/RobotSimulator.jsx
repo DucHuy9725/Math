@@ -5,6 +5,7 @@ import { TutorPanel } from './TutorPanel.jsx';
 import { ProblemPhoto } from './ProblemPhoto.jsx';
 import { NotebookScanner } from './NotebookScanner.jsx';
 import { RobotEventLog, useRobotEventLog } from './RobotEventLog.jsx';
+import { captureNotebookRegion } from './useNotebookWatch.js';
 import './robot.css';
 
 const displays = {
@@ -56,6 +57,8 @@ export function RobotSimulator({ problemId, photo, onOpenHistory, onOpenScan }) 
   const [scan, setScan] = useState(null);
   const [voice, setVoice] = useState(false);
   const [voiceError, setVoiceError] = useState('');
+  const [autoHint, setAutoHint] = useState('');
+  const nudgeRequest = useRef(null);
   const phase = robotPhase(state);
   const display = displays[phase];
   const previousPhase = useRef(phase);
@@ -72,6 +75,7 @@ export function RobotSimulator({ problemId, photo, onOpenHistory, onOpenScan }) 
   }
 
   useEffect(() => () => stopReading(), []);
+  useEffect(() => () => nudgeRequest.current?.abort(), [problemId]);
 
   useEffect(() => {
     phaseNow.current = phase;
@@ -89,11 +93,48 @@ export function RobotSimulator({ problemId, photo, onOpenHistory, onOpenScan }) 
 
   function act(action, eventType, detail) {
     if (eventType) record(eventType, detail);
+    if (['ask', 'call', 'quiet', 'write'].includes(action.type)) clearAutoHint();
     if (action.type === 'quiet' || action.type === 'write') {
       phaseNow.current = 'OBSERVING';
       stopReading();
     }
     dispatch(action);
+  }
+
+  function clearAutoHint() {
+    nudgeRequest.current?.abort();
+    nudgeRequest.current = null;
+    setAutoHint('');
+  }
+
+  async function requestAutoHint(video, region, seconds) {
+    if (nudgeRequest.current) return;
+    const controller = new AbortController();
+    nudgeRequest.current = controller;
+    dispatch({ type: 'auto_trigger', seconds });
+    log.record('NUDGING', 'AUTO_NUDGE_TRIGGERED', `Đứng bút ${seconds} giây`);
+    setAutoHint('Đang chuẩn bị một gợi ý nhỏ…');
+
+    try {
+      const image = await captureNotebookRegion(video, region);
+      if (controller.signal.aborted) return;
+      if (!image) throw new Error('Không chụp được vùng vở.');
+      const form = new FormData();
+      form.append('image', image, 'vung-vo.jpg');
+      const result = await requestJson(`/api/problems/${problemId}/auto-nudge`, {
+        method: 'POST', body: form, signal: controller.signal,
+      });
+      if (!controller.signal.aborted) setAutoHint(result.hint);
+    } catch (error) {
+      if (!controller.signal.aborted) setAutoHint(error.message);
+    } finally {
+      if (nudgeRequest.current === controller) nudgeRequest.current = null;
+    }
+  }
+
+  function changeWatch(enabled) {
+    if (!enabled) clearAutoHint();
+    dispatch({ type: 'watch', enabled });
   }
 
   function toggleVoice(enabled) {
@@ -149,13 +190,27 @@ export function RobotSimulator({ problemId, photo, onOpenHistory, onOpenScan }) 
           <span className="robot-gaze">{display.gaze}</span>
         </footer>
         {phase === 'NUDGING' && (
-          <div className="robot-nudge">
-            <button type="button" className="secondary" onClick={() => act({ type: 'ask', kind: 'hint' }, 'hint_requested')}>Nhận gợi ý</button>
-            <button type="button" className="secondary" onClick={() => act({ type: 'quiet' }, 'nudge_dismissed')}>Bỏ qua</button>
-          </div>
+          <>
+            {state.autoNudge && <p className="robot-auto-hint">{autoHint}</p>}
+            <div className="robot-nudge">
+              {state.autoNudge ? (
+                <button type="button" className="secondary" onClick={() => act({ type: 'call' }, 'tutor_called')}>Mở khung gia sư</button>
+              ) : (
+                <button type="button" className="secondary" onClick={() => act({ type: 'ask', kind: 'hint' }, 'hint_requested')}>Nhận gợi ý</button>
+              )}
+              <button type="button" className="secondary" onClick={() => act({ type: 'quiet' }, 'nudge_dismissed')}>Bỏ qua</button>
+            </div>
+          </>
         )}
       </section>
-      <NotebookScanner scan={scan} onScan={setScan} onEvent={record} onOpenScan={onOpenScan} />
+      <NotebookScanner scan={scan} onScan={setScan} onEvent={record} onOpenScan={onOpenScan} watch={{
+        enabled: state.watching, hasProblem: Boolean(problemId),
+        canNudge: Boolean(problemId && state.gentle && !state.dismissed && phase === 'OBSERVING'),
+        onToggle: changeWatch,
+        onMotion: () => { if (state.autoNudge) clearAutoHint(); dispatch({ type: 'auto_motion' }); },
+        onSuspend: () => { clearAutoHint(); dispatch({ type: 'auto_suspend' }); },
+        onTrigger: requestAutoHint,
+      }} />
       {photo && (
         <section className="panel panel-section" aria-labelledby="robot-photo-title">
           <h2 id="robot-photo-title">Ảnh đề bài của robot</h2>
@@ -170,22 +225,29 @@ export function RobotSimulator({ problemId, photo, onOpenHistory, onOpenScan }) 
           <fieldset>
             <legend>Thao tác học sinh</legend>
             <div className="robot-actions">
-              <button type="button" className="secondary" aria-pressed={state.writing} onClick={() => act({ type: 'write' })}>
+              <button type="button" className="secondary" disabled={state.watching} aria-pressed={state.writing} onClick={() => act({ type: 'write' })}>
                 Đang viết bài (Tĩnh)
               </button>
-              <button type="button" className="secondary" aria-pressed={!state.writing} onClick={() => dispatch({ type: 'pause' })}>
+              <button type="button" className="secondary" disabled={state.watching} aria-pressed={!state.writing} onClick={() => dispatch({ type: 'pause' })}>
                 Đứng bút lâu / Bế tắc
               </button>
             </div>
-            <div className="robot-range-label">
-              <label htmlFor="robot-pause-time">Thời gian đứng bút</label>
-              <output htmlFor="robot-pause-time">{state.seconds} giây</output>
-            </div>
-            <input id="robot-pause-time" type="range" min="0" max="90" step="1" value={state.seconds} disabled={state.writing}
-              aria-describedby="robot-time-description" onChange={(event) => dispatch({ type: 'time', seconds: event.target.valueAsNumber })} />
-            <small id="robot-time-description">Gợi ý nhẹ xuất hiện khi đứng bút quá {pauseThreshold} giây và bật chế độ bên dưới.</small>
+            {state.watching ? <p className="muted">Bộ đếm Auto-Watch nằm trong Vùng quét vở.</p> : (
+              <>
+                <div className="robot-range-label">
+                  <label htmlFor="robot-pause-time">Thời gian đứng bút</label>
+                  <output htmlFor="robot-pause-time">{state.seconds} giây</output>
+                </div>
+                <input id="robot-pause-time" type="range" min="0" max="90" step="1" value={state.seconds} disabled={state.writing}
+                  aria-describedby="robot-time-description" onChange={(event) => dispatch({ type: 'time', seconds: event.target.valueAsNumber })} />
+                <small id="robot-time-description">Gợi ý nhẹ xuất hiện khi đứng bút quá {pauseThreshold} giây và bật chế độ bên dưới.</small>
+              </>
+            )}
             <label className="robot-check">
-              <input type="checkbox" checked={state.gentle} onChange={(event) => dispatch({ type: 'gentle', enabled: event.target.checked })} />
+              <input type="checkbox" checked={state.gentle} onChange={(event) => {
+                if (!event.target.checked) clearAutoHint();
+                dispatch({ type: 'gentle', enabled: event.target.checked });
+              }} />
               Bật chế độ gợi ý nhẹ
             </label>
           </fieldset>
